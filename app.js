@@ -529,6 +529,12 @@ async function preview(btn, engine, voice, text) {
       u.onend = u.onerror = () => { btn.classList.remove('on'); btn.innerHTML = ICON.play; };
       speechSynthesis.cancel(); speechSynthesis.speak(u); return;
     }
+    if (engine === 'piper' && !pCached.has(voice.k) && !E.piper.has(voice.k)) {
+      prevAudio.src = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/' + voice.p.replace(/[^/]+$/, '') + 'samples/speaker_' + (voice.sid || 0) + '.mp3';
+      prevAudio.playbackRate = 1; prevAudio.onended = prevAudio.onerror = () => { btn.classList.remove('on'); btn.innerHTML = ICON.play; };
+      status('Official sample: nothing downloaded'); setTimeout(() => status(''), 2500);
+      await prevAudio.play(); return;
+    }
     await ensureEngine(engine, engine === 'piper' ? voice : undefined);
     status('Generating preview…');
     const { pcs, sr } = await synth(text, { engine, voice, speed: 1 });
@@ -568,7 +574,7 @@ function kokoroTab(t) {
   const isSel = mix => S.engine === 'kokoro' && JSON.stringify(mix) === sel;
   const row = (v) => `<div class="v ${isSel([[v.id, 1]]) ? 'sel' : ''}"><button class="ic" data-pv="${v.id}" title="Preview">${ICON.play}</button><div class="nm" data-k="${v.id}"><b>${v.n}</b> <span class="tag ${v.g[0] === 'A' || v.g[0] === 'B' ? 'g' : ''}">${v.g}</span><small>${v.acc === 'UK' ? 'British' : 'American'} · ${v.sex === 'F' ? 'female' : 'male'}</small></div><button class="ic star ${S.favs.includes(v.id) ? 'on' : ''}" data-f="${v.id}" title="Favorite">${ICON.star}</button></div>`;
   const favs = KV.filter(v => S.favs.includes(v.id));
-  t.innerHTML = `<p class="note">Kokoro-82M runs on your device (${info ? `ready on ${info.device === 'webgpu' ? 'GPU' : 'CPU'}, ${info.dtype}` : E.kokoro === 'loading' ? 'loading…' : 'downloads once, the first time you press play'}). Grades are the model authors' quality ratings, so start with the green ones.</p>
+  t.innerHTML = `<p class="note">Kokoro-82M runs on your device (${info ? `ready on ${info.device === 'webgpu' ? 'GPU' : 'CPU'}, ${info.dtype}` : E.kokoro === 'loading' ? 'loading…' : 'downloads once, the first time you press play'}). Grades are the model authors' quality ratings, so start with the green ones. Kokoro has no official samples, so previews need the one model download. After that, all 28 voices and any blends cost almost nothing extra (about 0.5 MB each).</p>
   <div class="row"><span class="lb">Model quality<small>Bigger = slightly cleaner audio, slower on phones</small></span><select id="kq">${Object.entries(KQ).map(([k, n]) => `<option value="${k}" ${S.kokoroQuality === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
   <div class="row"><span class="lb">Run on</span><select id="kd">${[['auto', 'Auto'], ['webgpu', 'GPU (WebGPU)'], ['wasm', 'CPU']].map(([k, n]) => `<option value="${k}" ${S.kokoroDevice === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
   ${S.blends.length ? `<div class="sec">Your blends</div><div class="vlist">${S.blends.map((bl, i) => `<div class="v ${isSel(bl.mix) ? 'sel' : ''}"><button class="ic" data-pb="${i}" data-pv="b${i}" title="Preview">${ICON.play}</button><div class="nm" data-b="${i}"><b>${esc(bl.name)}</b><small>${bl.mix.map(([id, w]) => `${KVmap[id]?.n} ${Math.round(w * 100)}%`).join(' · ')}</small></div><button class="ic" data-bd="${i}" title="Delete">${ICON.del}</button></div>`).join('')}</div>` : ''}
@@ -609,8 +615,8 @@ function piperTab(t) {
   let list = PV.filter(v => (!pFilt.lang || v.l.startsWith(pFilt.lang + '_')) && (!pFilt.q || v.q === pFilt.q) && (!pFilt.s || (v.k + v.c).toLowerCase().includes(pFilt.s.toLowerCase())));
   list.sort((a, c) => (PIPER_PICKS.indexOf(c.k) > -1) - (PIPER_PICKS.indexOf(a.k) > -1) || a.k.localeCompare(c.k));
   const totalSpk = PV.reduce((a, v) => a + v.s, 0);
-  const row = v => `<div class="v ${S.engine === 'piper' && S.piperVoice.k === v.k ? 'sel' : ''}"><button class="ic" data-pv="${v.k}" title="Preview (downloads ${MB(v.b)})">${ICON.play}</button><div class="nm" data-p="${v.k}"><b>${esc(prettyPiper(v).split(' (')[0])}</b> <span class="tag">${v.q}</span>${PIPER_PICKS.includes(v.k) ? '<span class="tag g">pick</span>' : ''}${v.s > 1 ? `<span class="tag">${v.s} speakers</span>` : ''}<small>${esc(v.ln)} (${esc(v.c)}) · ${MB(v.b)}${pCached.has(v.k) ? ' · downloaded' : ''}</small></div></div>`;
-  t.innerHTML = `<p class="note">${PV.length} Piper models in ${langs.length} languages, ${totalSpk.toLocaleString()} speakers in total. Several models hold whole speaker banks (LibriTTS-R has 904, VCTK has 109). Each model downloads once, then works offline. Fast on phones.</p>
+  const row = v => `<div class="v ${S.engine === 'piper' && S.piperVoice.k === v.k ? 'sel' : ''}"><button class="ic" data-pv="${v.k}" title="Preview">${ICON.play}</button><div class="nm" data-p="${v.k}"><b>${esc(prettyPiper(v).split(' (')[0])}</b> <span class="tag">${v.q}</span>${PIPER_PICKS.includes(v.k) ? '<span class="tag g">pick</span>' : ''}${v.s > 1 ? `<span class="tag">${v.s} speakers</span>` : ''}<small>${esc(v.ln)} (${esc(v.c)}) · ${pCached.has(v.k) ? 'on this device' : MB(v.b) + ' to download'}</small></div>${pCached.has(v.k) ? `<button class="ic" data-pdel="${v.k}" title="Remove download">${ICON.del}</button>` : ''}</div>`;
+  t.innerHTML = `<p class="note">${PV.length} Piper models in ${langs.length} languages, ${totalSpk.toLocaleString()} speakers in total. Several models hold whole speaker banks (LibriTTS-R has 904, VCTK has 109). Previews play official samples instantly, so nothing downloads until you pick a voice and press play. Each model then stays on this device and works offline.</p>
   ${cur && S.engine === 'piper' && cur.s > 1 ? `<div class="lab"><b>Speaker bank · ${esc(prettyPiper(cur))}</b><p class="note">Speaker ${S.piperVoice.sid} of ${cur.s - 1}. Browse for a voice you like, then save it.</p>
    <div class="row"><button class="btn sm ghost" id="spPrev">‹</button><input type="range" id="spR" min="0" max="${cur.s - 1}" value="${S.piperVoice.sid}"><input type="number" id="spN" min="0" max="${cur.s - 1}" value="${S.piperVoice.sid}" style="width:84px"><button class="btn sm ghost" id="spNext">›</button></div>
    <div class="menu"><button class="v ic" id="spRand" title="Random speaker" style="border:1px solid var(--line)">${ICON.dice}</button><button class="btn sm ghost" id="spPv" data-pv="sp">Preview</button><button class="btn sm" id="spSave">Save speaker…</button></div></div>` : ''}
@@ -631,6 +637,7 @@ function piperTab(t) {
   t.querySelector('#pw').onchange = () => { dropClips(); restartIfPlaying(); };
   t.querySelectorAll('[data-p]').forEach(x => x.onclick = () => { setEngine('piper', { piperVoice: { k: x.dataset.p, sid: 0 } }); renderPanel(); });
   t.querySelectorAll('[data-pv]').forEach(x => { const k = x.dataset.pv; if (PVmap[k]) x.onclick = () => preview(x, 'piper', { ...PVmap[k], sid: 0 }, sample); });
+  t.querySelectorAll('[data-pdel]').forEach(x => x.onclick = async () => { const v = PVmap[x.dataset.pdel]; if (!(await ask('Remove voice?', `${prettyPiper(v)} frees ${MB(v.b)}. It downloads again if you use it.`, 'Remove'))) return; try { const c = await caches.open('vdrab-piper'); const base = 'https://huggingface.co/diffusionstudio/piper-voices/resolve/main/' + v.p; await c.delete(base); await c.delete(base + '.json'); } catch {} pCached.delete(v.k); E.piper.delete(v.k); renderPanel(); });
   t.querySelectorAll('[data-pf]').forEach(x => x.onclick = () => { const f = S.piperFavs[+x.dataset.pf]; setEngine('piper', { piperVoice: { k: f.k, sid: f.sid } }); renderPanel(); });
   t.querySelectorAll('[data-pfv]').forEach(x => x.onclick = () => { const f = S.piperFavs[+x.dataset.pfv]; preview(x, 'piper', { ...PVmap[f.k], sid: f.sid }, `I'm ${f.name}. ${sample}`); });
   t.querySelectorAll('[data-pfd]').forEach(x => x.onclick = () => { S.piperFavs.splice(+x.dataset.pfd, 1); save(); renderPanel(); });
