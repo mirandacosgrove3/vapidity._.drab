@@ -78,6 +78,10 @@ function makeWorker() {
   W.onerror = e => { console.error('worker', e); for (const [, w] of waits) w.rej(new Error(e.message || 'Worker crashed')); waits.clear(); };
   E.kokoro = 'idle'; E.kokoroInfo = null; E.piper.clear();
 }
+const IS_SAFARI = (() => { const ua = navigator.userAgent; return /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (/Safari/.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/.test(ua)); })();
+const kDevice = () => S.kokoroDevice !== 'auto' ? S.kokoroDevice : IS_SAFARI ? 'wasm' : 'auto';
+const kDtype = () => S.kokoroQuality !== 'auto' ? S.kokoroQuality : (kDevice() === 'wasm' ? 'q8' : 'auto');
+const engLabel = () => S.engine === 'kokoro' ? (E.kokoroInfo ? `Kokoro · ${E.kokoroInfo.device === 'webgpu' ? 'GPU' : 'CPU'} ${E.kokoroInfo.dtype}` : 'Kokoro') : S.engine === 'piper' ? 'Piper · CPU' : 'System';
 const rpc = (msg, prog) => { const id = ++rid; const p = new Promise((res, rej) => waits.set(id, { res, rej, prog })); p.id = id; W.postMessage({ ...msg, id }); return p; };
 function cancelGen() { const ids = [...waits.entries()].filter(([, w]) => w.gen).map(([id]) => id); if (ids.length) W.postMessage({ type: 'cancel', ids }); }
 
@@ -89,7 +93,7 @@ async function ensureEngine(engine = S.engine, piperV = S.piperVoice) {
     E.kokoro = 'loading';
     const files = {};
     try {
-      const r = await rpc({ type: 'kokoro-load', device: S.kokoroDevice, dtype: S.kokoroQuality }, m => {
+      const r = await rpc({ type: 'kokoro-load', device: kDevice(), dtype: kDtype() }, m => {
         files[m.file] = m; let l = 0, t = 0; for (const f of Object.values(files)) { l += f.loaded || 0; t += f.total || 0; }
         status(progText('Downloading Kokoro voice model', { loaded: l, total: t }));
       });
@@ -219,12 +223,32 @@ const genSpeed = () => S.speedMode === 'natural' ? clamp(S.speed, 0.5, 2) : 1;
 const playRate = () => S.speed / genSpeed();
 const voiceKey = () => JSON.stringify([S.engine, curVoice(), genSpeed(), S.engine === 'piper' ? [S.piperNoise, S.piperNoiseW] : 0]);
 
+let genStart = 0, genTick = null;
+function genStatus(on, label = 'Generating') {
+  clearInterval(genTick); genTick = null;
+  if (!on) return status('');
+  genStart = Date.now();
+  const f = () => { const s = Math.round((Date.now() - genStart) / 1000); status(s < 2 ? `${label}…` : `${label}… ${s}s · ${engLabel()}`); };
+  f(); genTick = setInterval(f, 1000);
+}
 async function synth(text, { engine = S.engine, voice = curVoice(), speed = genSpeed(), track } = {}) {
   const pcs = []; let sr = 24000;
   for (const c of chunkText(text)) {
-    const p = rpc({ type: 'gen', engine, text: c, voice, speed, params: { noise: S.piperNoise, noiseW: S.piperNoiseW }, device: S.kokoroDevice, dtype: S.kokoroQuality });
+    const p = rpc({ type: 'gen', engine, text: c, voice, speed, params: { noise: S.piperNoise, noiseW: S.piperNoiseW }, device: kDevice(), dtype: kDtype() });
     waits.get(p.id).gen = true; track && track.push(p.id);
-    const r = await p; sr = r.sr; pcs.push(trimSilence(r.pcm));
+    let to;
+    const limit = Math.max(45, c.length * 0.6) * 1000;
+    const watchdog = new Promise((_, rej) => to = setTimeout(() => rej(new Error('stalled')), limit));
+    let r;
+    try { r = await Promise.race([p, watchdog]); }
+    catch (e) {
+      if (e.message !== 'stalled') throw e;
+      const gpu = engine === 'kokoro' && E.kokoroInfo && E.kokoroInfo.device === 'webgpu';
+      makeWorker(); dropClips();
+      if (gpu) { S.kokoroDevice = 'wasm'; save(); throw new Error('The GPU stalled, so I switched Kokoro to CPU. Press play again'); }
+      throw new Error(`${engine === 'kokoro' ? 'Kokoro' : 'This voice'} is too slow on this device (no audio after ${Math.round(limit / 1000)}s). Try a Piper voice: Voices › Modes › Lightweight`);
+    } finally { clearTimeout(to); }
+    sr = r.sr; pcs.push(trimSilence(r.pcm));
   }
   return { pcs, sr };
 }
@@ -262,15 +286,15 @@ async function play(i = P.idx, at = 0) {
   const tok = ++P.token; P.playing = true; uiPlay(); wake(true); mediaMeta();
   if (S.engine === 'system') return sysLoop(i, tok);
   try { await ensureEngine(); }
-  catch (e) { if (tok === P.token) { stopUI(); toast('Could not load voice: ' + e.message); } return; }
+  catch (e) { if (tok === P.token) { stopUI(); errBox('Could not load the voice: ' + e.message); } return; }
   while (tok === P.token) {
     i = nextPlayable(i);
     if (i < 0) { finished(); return; }
     setCur(i); prefetch(i);
-    let clip; const t0 = setTimeout(() => tok === P.token && status('Generating…'), 350);
+    let clip; const t0 = setTimeout(() => tok === P.token && genStatus(true), 350);
     try { clip = await getClip(i); }
-    catch (e) { clearTimeout(t0); if (tok !== P.token || e.message === 'cancelled') return; stopUI(); toast('Synthesis error: ' + e.message); return; }
-    clearTimeout(t0); if (tok !== P.token) return; status('');
+    catch (e) { clearTimeout(t0); genStatus(false); if (tok !== P.token || e.message === 'cancelled') return; stopUI(); errBox(e.message); return; }
+    clearTimeout(t0); genStatus(false); if (tok !== P.token) return;
     const ok = await playClip(clip, tok, at); at = 0;
     if (tok !== P.token || !ok) return;
     if (sleepHit(i)) return;
@@ -470,6 +494,7 @@ function applyLook() {
   r.style.setProperty('--rf', S.fontFam === 'serif' ? "'Literata',Georgia,serif" : S.fontFam === 'dys' ? "'OpenDyslexic','Comic Sans MS',sans-serif" : "'Inter',system-ui,sans-serif");
 }
 
+function errBox(msg) { modal(`<h3>Couldn't play</h3><p>${esc(msg)}</p><p class="note">${esc(engLabel())} · ${IS_SAFARI ? 'Safari' : 'Chromium/other'} · ${self.crossOriginIsolated ? 'multi-thread' : 'single-thread'}</p><div class="acts"><button class="btn ghost" id="eb1">Try Piper instead</button><button class="btn" id="eb0">OK</button></div>`, m => { m.querySelector('#eb0').onclick = closeModal; m.querySelector('#eb1').onclick = () => { closeModal(); setEngine('piper', { piperVoice: { k: 'en_US-lessac-medium', sid: 0 } }); toast('Switched to Piper · Lessac'); }; }); }
 /* modal helpers */
 function modal(html, bind) { const m = $('#modal'); $('#mbox').innerHTML = html; m.classList.add('on'); bind && bind($('#mbox')); }
 const closeModal = () => $('#modal').classList.remove('on');
@@ -535,17 +560,17 @@ async function preview(btn, engine, voice, text) {
       status('Official sample: nothing downloaded'); setTimeout(() => status(''), 2500);
       await prevAudio.play(); return;
     }
+    cancelGen();
     await ensureEngine(engine, engine === 'piper' ? voice : undefined);
-    status('Generating preview…');
-    const { pcs, sr } = await synth(text, { engine, voice, speed: 1 });
-    status('');
+    genStatus(true, 'Generating preview');
+    const { pcs, sr } = await synth(text, { engine, voice, speed: 1 }).finally(() => genStatus(false));
     if (!btn.classList.contains('on')) return;
     const all = new Float32Array(pcs.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of pcs) { all.set(p, o); o += p.length; }
     prevAudio.src = URL.createObjectURL(new Blob([wav(all, sr)], { type: 'audio/wav' })); prevAudio.playbackRate = S.speed; prevAudio.preservesPitch = true;
     prevAudio.onended = () => { btn.classList.remove('on'); btn.innerHTML = ICON.play; };
     await prevAudio.play();
     if (engine === 'piper') { pCached.add(voice.k); }
-  } catch (e) { status(''); btn.classList.remove('on'); btn.innerHTML = ICON.play; toast('Preview failed: ' + e.message); }
+  } catch (e) { genStatus(false); btn.classList.remove('on'); btn.innerHTML = ICON.play; if (e.message !== 'cancelled') errBox(e.message); }
 }
 function setEngine(e, patch) { Object.assign(S, patch || {}); S.engine = e; save(); dropClips(); SAY = []; uiVoice(); renderInfo(); restartIfPlaying(); }
 
@@ -576,7 +601,7 @@ function kokoroTab(t) {
   const favs = KV.filter(v => S.favs.includes(v.id));
   t.innerHTML = `<p class="note">Kokoro-82M runs on your device (${info ? `ready on ${info.device === 'webgpu' ? 'GPU' : 'CPU'}, ${info.dtype}` : E.kokoro === 'loading' ? 'loading…' : 'downloads once, the first time you press play'}). Grades are the model authors' quality ratings, so start with the green ones. Kokoro has no official samples, so previews need the one model download. After that, all 28 voices and any blends cost almost nothing extra (about 0.5 MB each).</p>
   <div class="row"><span class="lb">Model quality<small>Bigger = slightly cleaner audio, slower on phones</small></span><select id="kq">${Object.entries(KQ).map(([k, n]) => `<option value="${k}" ${S.kokoroQuality === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-  <div class="row"><span class="lb">Run on</span><select id="kd">${[['auto', 'Auto'], ['webgpu', 'GPU (WebGPU)'], ['wasm', 'CPU']].map(([k, n]) => `<option value="${k}" ${S.kokoroDevice === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+  <div class="row"><span class="lb">Run on</span><select id="kd">${[['auto', IS_SAFARI ? 'Auto (CPU on Safari)' : 'Auto'], ['webgpu', 'GPU (WebGPU)'], ['wasm', 'CPU']].map(([k, n]) => `<option value="${k}" ${S.kokoroDevice === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
   ${S.blends.length ? `<div class="sec">Your blends</div><div class="vlist">${S.blends.map((bl, i) => `<div class="v ${isSel(bl.mix) ? 'sel' : ''}"><button class="ic" data-pb="${i}" data-pv="b${i}" title="Preview">${ICON.play}</button><div class="nm" data-b="${i}"><b>${esc(bl.name)}</b><small>${bl.mix.map(([id, w]) => `${KVmap[id]?.n} ${Math.round(w * 100)}%`).join(' · ')}</small></div><button class="ic" data-bd="${i}" title="Delete">${ICON.del}</button></div>`).join('')}</div>` : ''}
   ${favs.length ? `<div class="sec">Favorites</div><div class="vlist">${favs.map(row).join('')}</div>` : ''}
   <div class="sec">All 28 voices</div>
