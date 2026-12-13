@@ -756,7 +756,7 @@ async function setPanel(b) {
   <div class="sec">Install</div>
   <p class="note">iPhone: Share › Add to Home Screen. Mac: Chrome menu › Cast, save and share › Install page as app, or Safari › File › Add to Dock. Installed, it opens full-screen, works offline, and shows lock-screen controls.</p>
   <div class="sec">About</div>
-  <p class="note">vapidity._.drab runs Kokoro-82M (Apache-2.0) via Transformers.js and Piper voices (MIT, with per-voice dataset licenses) via ONNX Runtime Web, all on your device. Your text never leaves it, except when you import from a link (fetched through the r.jina.ai reader).</p>`;
+  <p class="note">Build v4 · ${esc(engLabel())}. vapidity._.drab runs Kokoro-82M (Apache-2.0) via Transformers.js and Piper voices (MIT, with per-voice dataset licenses) via ONNX Runtime Web, all on your device. Your text never leaves it, except when you import from a link (fetched through the r.jina.ai reader).</p>`;
   const on = (id, f, ev = 'input') => { const el = b.querySelector('#' + id); el.addEventListener(ev, () => { f(el); const o = el.nextElementSibling; if (o && o.tagName === 'OUTPUT') o.textContent = el.id === 'st_vol' ? Math.round(el.value * 100) + '%' : el.id.match(/st_p[sp]/) ? el.value + ' ms' : el.id === 'st_fs' ? el.value + 'px' : el.id === 'st_w' ? el.value + 'rem' : el.id === 'st_lh' ? (+el.value).toFixed(2) : el.value; save(); }); };
   on('st_sm', el => { S.speedMode = el.value; dropClips(); restartIfPlaying(); }, 'change');
   on('st_vol', el => { S.volume = +el.value; P.audio.volume = S.volume; });

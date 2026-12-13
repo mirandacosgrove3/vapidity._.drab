@@ -1,5 +1,5 @@
 // vapidity._.drab service worker: app shell offline. Models are cached by the engines themselves.
-const V = 'vdrab-shell-v3';
+const V = 'vdrab-shell-v4';
 const SHELL = ['./', 'index.html', 'app.js', 'worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png', 'vendor/kokoro.js', 'vendor/piper-phonemize.js', 'vendor/piper-voices.json'];
 const CDN = /^https:\/\/(cdn\.jsdelivr\.net|fonts\.(googleapis|gstatic)\.com)\//;
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
