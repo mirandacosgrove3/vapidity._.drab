@@ -285,6 +285,17 @@ async function play(i = P.idx, at = 0) {
   if (!doc || !SN.length) return toast('Open or paste something to read first');
   const tok = ++P.token; P.playing = true; uiPlay(); wake(true); mediaMeta();
   if (S.engine === 'system') return sysLoop(i, tok);
+  const ready = S.engine === 'kokoro' ? E.kokoro === 'ready' : E.piper.has(S.piperVoice.k);
+  if (!ready && 'speechSynthesis' in window && speechSynthesis.getVoices().length) {
+    // start instantly with a built-in voice; hand over to the HD voice once it has downloaded
+    P.fb = true; P.fbReady = false; uiVoice();
+    toast('Playing with a built-in voice while the HD voice downloads');
+    const eng = S.engine;
+    ensureEngine().then(() => { if (P.fb && S.engine === eng) { P.fbReady = true; toast('HD voice ready: switching at the next sentence'); } })
+      .catch(e => { P.fb = false; uiVoice(); errBox('Could not load the HD voice: ' + e.message + '. Still reading with the built-in voice.'); });
+    return sysLoop(i, tok);
+  }
+  P.fb = false; uiVoice();
   try { await ensureEngine(); }
   catch (e) { if (tok === P.token) { stopUI(); errBox('Could not load the voice: ' + e.message); } return; }
   while (tok === P.token) {
@@ -322,7 +333,7 @@ function tick() {
   };
   P.raf = requestAnimationFrame(loop);
 }
-function sysVoice() { const vs = speechSynthesis.getVoices(); return vs.find(v => v.voiceURI === S.systemVoice) || vs.find(v => v.default && v.lang.startsWith('en')) || vs.find(v => v.lang.startsWith('en')) || vs[0]; }
+function sysVoice() { const vs = speechSynthesis.getVoices(); const en = vs.filter(v => v.lang.startsWith('en')); return vs.find(v => v.voiceURI === S.systemVoice) || en.find(v => /premium/i.test(v.name)) || en.find(v => /enhanced|natural|neural/i.test(v.name)) || en.find(v => /^(Samantha|Ava|Zoe|Evan|Nathan|Daniel|Karen)\b/.test(v.name)) || en.find(v => v.default) || en[0] || vs[0]; }
 function sysLoop(i, tok) {
   if (!('speechSynthesis' in window)) { stopUI(); return toast('This browser has no system voices'); }
   speechSynthesis.cancel();
@@ -334,7 +345,7 @@ function sysLoop(i, tok) {
     if (v) { u.voice = v; u.lang = v.lang; }
     u.rate = clamp(S.speed, 0.1, 10); u.pitch = S.pitch; u.volume = S.volume;
     u.onboundary = e => { if (tok === P.token && (e.name === 'word' || !e.name)) hlFrac(i, e.charIndex / Math.max(1, text.length)); };
-    u.onend = () => { if (tok !== P.token) return; if (sleepHit(i)) return; setTimeout(() => go(i + 1), pauseMs(i) / S.speed); };
+    u.onend = () => { if (tok !== P.token) return; if (sleepHit(i)) return; if (P.fb && P.fbReady) { P.fb = false; uiVoice(); play(i + 1); return; } setTimeout(() => go(i + 1), pauseMs(i) / S.speed); };
     u.onerror = e => { if (tok !== P.token || e.error === 'interrupted' || e.error === 'canceled') return; go(i + 1); };
     P.utter = u; speechSynthesis.speak(u);
   };
@@ -343,7 +354,7 @@ function sysLoop(i, tok) {
 function pause() {
   if (!P.playing) return;
   P.token++; P.playing = false;
-  if (S.engine === 'system') { try { speechSynthesis.cancel(); } catch {} P.resumeAt = 0; }
+  if (S.engine === 'system' || P.fb) { try { speechSynthesis.cancel(); } catch {} P.resumeAt = 0; }
   else { P.resumeAt = P.cur && P.cur.i === P.idx ? P.audio.currentTime : 0; P.audio.pause(); P.endW && P.endW(); }
   stopUI();
 }
@@ -486,7 +497,7 @@ function voiceLabel() {
   if (S.engine === 'piper') { const v = PVmap[S.piperVoice.k]; const fav = S.piperFavs.find(f => f.k === S.piperVoice.k && f.sid === S.piperVoice.sid); return fav ? fav.name : prettyPiper(v).split(' (')[0] + (v && v.s > 1 ? ` #${S.piperVoice.sid}` : ''); }
   const v = typeof speechSynthesis !== 'undefined' && sysVoice(); return v ? v.name : 'System voice';
 }
-function uiVoice() { const eng = { kokoro: 'Kokoro', piper: 'Piper', system: 'System' }[S.engine]; $('#voiceChip').textContent = `${voiceLabel()} · ${eng}`; mediaMeta(); }
+function uiVoice() { const eng = { kokoro: 'Kokoro', piper: 'Piper', system: 'System' }[S.engine]; $('#voiceChip').textContent = P.fb ? `Built-in voice · ${eng} downloading` : `${voiceLabel()} · ${eng}`; mediaMeta(); }
 function applyLook() {
   const r = document.documentElement;
   if (S.theme === 'auto') r.removeAttribute('data-theme'); else r.dataset.theme = S.theme;
@@ -756,7 +767,7 @@ async function setPanel(b) {
   <div class="sec">Install</div>
   <p class="note">iPhone: Share › Add to Home Screen. Mac: Chrome menu › Cast, save and share › Install page as app, or Safari › File › Add to Dock. Installed, it opens full-screen, works offline, and shows lock-screen controls.</p>
   <div class="sec">About</div>
-  <p class="note">Build v4 · ${esc(engLabel())}. vapidity._.drab runs Kokoro-82M (Apache-2.0) via Transformers.js and Piper voices (MIT, with per-voice dataset licenses) via ONNX Runtime Web, all on your device. Your text never leaves it, except when you import from a link (fetched through the r.jina.ai reader).</p>`;
+  <p class="note">Build v5 · ${esc(engLabel())}. vapidity._.drab runs Kokoro-82M (Apache-2.0) via Transformers.js and Piper voices (MIT, with per-voice dataset licenses) via ONNX Runtime Web, all on your device. Your text never leaves it, except when you import from a link (fetched through the r.jina.ai reader).</p>`;
   const on = (id, f, ev = 'input') => { const el = b.querySelector('#' + id); el.addEventListener(ev, () => { f(el); const o = el.nextElementSibling; if (o && o.tagName === 'OUTPUT') o.textContent = el.id === 'st_vol' ? Math.round(el.value * 100) + '%' : el.id.match(/st_p[sp]/) ? el.value + ' ms' : el.id === 'st_fs' ? el.value + 'px' : el.id === 'st_w' ? el.value + 'rem' : el.id === 'st_lh' ? (+el.value).toFixed(2) : el.value; save(); }); };
   on('st_sm', el => { S.speedMode = el.value; dropClips(); restartIfPlaying(); }, 'change');
   on('st_vol', el => { S.volume = +el.value; P.audio.volume = S.volume; });
