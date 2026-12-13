@@ -69,7 +69,7 @@ function makeWorker() {
   W.onmessage = e => {
     const m = e.data, w = waits.get(m.id);
     if (!w) return;
-    if (m.type === 'progress') return w.prog && w.prog(m);
+    if (m.type === 'progress') { const now = performance.now(); if (w.prog && (now - (w.pt || 0) > 200 || m.loaded >= m.total)) { w.pt = now; w.prog(m); } return; }
     waits.delete(m.id);
     if (m.type === 'error') w.rej(new Error(m.error));
     else if (m.type === 'cancelled') w.rej(new Error('cancelled'));
