@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>vapidity._.drab</title>
+<meta name="description" content="On-device text-to-speech reader: neural voices, documents, export, no limits.">
+<meta name="theme-color" content="#14161c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="vapidity._.drab">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#fbfbfa,#111317);--panel:light-dark(#ffffff,#181b21);--ink:light-dark(#15171c,#e9eaee);--mute:light-dark(#6b6f7a,#8d92a0);
+ --line:light-dark(#e5e6ea,#262a33);--acc:light-dark(#3047ff,#7d8cff);--acc-ink:#fff;--hl:light-dark(#fff1a8,#4a4320);--hlw:light-dark(#ffd43b,#b39b22);
+ --skip:light-dark(#b8bac2,#4b4f5a);--bar:light-dark(#14161c,#0b0c0f);--bar-ink:#f1f2f5;
+ --rf:'Literata',Georgia,serif;--uf:'Inter',system-ui,-apple-system,sans-serif;--fs:20px;--lh:1.65;--mw:42rem;
+ --st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=sepia]{color-scheme:light;--bg:#f3ead8;--panel:#fbf5e8;--ink:#3b2f20;--line:#e0d3b8;--hl:#f6dd8f;--mute:#7c6d58}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--uf);overflow:hidden;-webkit-text-size-adjust:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-rows:auto 1fr auto;height:100%}
+</style>
+</head>
+<body>
+<div class="app">
+
+<style>
+header{position:relative;z-index:25;display:flex;align-items:center;gap:6px;padding:calc(8px + var(--st)) 12px 8px;border-bottom:1px solid var(--line);background:var(--bg)}
+.logo{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:-.01em;margin-right:6px}
+.logo svg{width:26px;height:26px}
+.doc-title{flex:1;font-weight:500;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{height:40px;min-width:40px;padding:0 10px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500}
+.ib:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.ib.on{background:var(--acc);color:var(--acc-ink)}
+.ib svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ib .t{display:none}
+@media(min-width:760px){.ib .t{display:inline}}
+</style>
+<header>
+ <div class="logo"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="var(--acc)"/><path d="M9 21V11M13 24V8M17 19v-6M21 22V10M25 18v-4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><span>vapidity._.drab</span></div>
+ <div class="doc-title" id="docTitle">No document</div>
+ <button class="ib" data-panel="library" title="Library"><svg viewBox="0 0 24 24"><path d="M4 19V5M9 19V5M14 19l-1-14M18 5l3 14"/></svg><span class="t">Library</span></button>
+ <button class="ib" data-panel="voices" title="Voices"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="t">Voices</span></button>
+ <button class="ib" data-panel="rules" title="What gets read"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h6M17 15l4 4M21 15l-4 4"/></svg><span class="t">Reading</span></button>
+ <button class="ib" data-panel="settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="t">Settings</span></button>
+</header>
+
+<style>
+main{overflow:auto;-webkit-overflow-scrolling:touch;position:relative}
+.toolbar{position:sticky;top:0;z-index:2;display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 16px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.chip{height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap}
+.chip.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.chip.warn{border-color:#e0a100}
+.tb-info{margin-left:auto;color:var(--mute);font-size:13px;white-space:nowrap}
+#reader{max-width:var(--mw);margin:0 auto;padding:28px 22px 120px;font:var(--fs)/var(--lh) var(--rf)}
+#reader p{margin:0 0 1em}
+#reader h2{font:600 1.25em/1.3 var(--rf);margin:1.4em 0 .6em}
+#reader .code{font:14px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;background:color-mix(in srgb,var(--ink) 5%,transparent);padding:10px;border-radius:8px}
+.s{border-radius:4px;cursor:pointer;transition:background .15s}
+.s:hover{background:color-mix(in srgb,var(--acc) 9%,transparent)}
+.s.cur{background:var(--hl)}
+.s.x{color:var(--skip);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--skip) 60%,transparent)}
+.s.out{opacity:.45}
+.s.mark-a{box-shadow:inset 3px 0 0 #1aa36b}.s.mark-b{box-shadow:inset -3px 0 0 #e5484d}
+.w.on{background:var(--hlw);color:#111;border-radius:3px}
+body.edit .s{outline:1px dashed color-mix(in srgb,var(--mute) 40%,transparent);outline-offset:1px}
+.empty{max-width:34rem;margin:9vh auto;padding:0 22px;text-align:center}
+.empty h1{font:600 clamp(30px,6vw,46px)/1.08 var(--rf);margin:0 0 12px;letter-spacing:-.01em}
+.empty p{color:var(--mute);font-size:16px}
+.empty .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.btn{height:44px;padding:0 18px;border-radius:12px;background:var(--acc);color:var(--acc-ink);font-weight:600;display:inline-flex;align-items:center;gap:8px}
+.btn.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.btn.sm{height:36px;padding:0 12px;border-radius:10px;font-size:14px}
+.btn:disabled{opacity:.5;cursor:default}
+.drop{position:fixed;inset:0;background:color-mix(in srgb,var(--acc) 20%,transparent);border:3px dashed var(--acc);display:none;align-items:center;justify-content:center;font:600 22px var(--uf);z-index:50}
+body.dragging .drop{display:flex}
+</style>
+<main id="main">
+ <div class="toolbar" id="toolbar" hidden>
+  <button class="chip" id="editBtn" title="Tap sentences to skip them, set start/end">Edit range</button>
+  <button class="chip" id="startBtn" hidden>Set start here</button>
+  <button class="chip" id="endBtn" hidden>Set end here</button>
+  <button class="chip" id="clearRangeBtn" hidden>Clear range</button>
+  <button class="chip" id="selBtn" hidden>Read selection</button>
+  <button class="chip" id="findBtn">Find</button>
+  <span class="tb-info" id="tbInfo"></span>
+ </div>
+ <div id="reader"></div>
+ <div class="empty" id="empty">
+  <h1>Read anything aloud, on your device.</h1>
+  <p>Paste text, drop in a PDF, EPUB, Word file or web link. Neural voices run locally: no account, no character limits, works offline once downloaded.</p>
+  <div class="row">
+   <button class="btn" id="pasteBtn">Paste text</button>
+   <button class="btn ghost" id="importBtn">Import file</button>
+   <button class="btn ghost" id="urlBtn">From link</button>
+  </div>
+  <p style="font-size:13px;margin-top:26px">Or try the <button class="link" id="sampleBtn" style="color:var(--acc);font-weight:600">sample text</button>.</p>
+ </div>
+ <input type="file" id="fileIn" hidden accept=".txt,.md,.markdown,.html,.htm,.pdf,.epub,.docx,.srt,.vtt,.rtf,text/*,application/pdf,application/epub+zip">
+</main>
+<div class="drop">Drop to import</div>
+
+<style>
+.player{background:var(--bar);color:var(--bar-ink);padding:0 12px calc(10px + var(--sb))}
+.prog{position:relative;height:22px;display:flex;align-items:center;cursor:pointer;touch-action:none}
+.prog .track{position:absolute;left:0;right:0;height:4px;border-radius:2px;background:#ffffff26}
+.prog .fill{position:absolute;left:0;height:4px;border-radius:2px;background:var(--acc);width:0}
+.prog .rng{position:absolute;height:4px;background:#ffffff40;border-radius:2px}
+.prow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+.pl{display:flex;gap:6px;align-items:center;min-width:0}
+.pc{display:flex;gap:2px;align-items:center}
+.pr{display:flex;gap:6px;justify-content:flex-end;align-items:center}
+.pb{width:44px;height:44px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:var(--bar-ink)}
+.pb:hover{background:#ffffff14}
+.pb svg{width:22px;height:22px;fill:currentColor}
+.pb.big{width:56px;height:56px;background:var(--bar-ink);color:var(--bar)}
+.pb.big svg{width:26px;height:26px}
+.pchip{height:32px;padding:0 10px;border-radius:999px;background:#ffffff14;color:var(--bar-ink);font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pchip:hover{background:#ffffff24}
+.pmeta{font-size:12px;color:#ffffffa0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status{font-size:12px;color:#ffffffb0;text-align:center;min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:620px){.prow{grid-template-columns:1fr;justify-items:center}.pl,.pr{justify-content:center;width:100%}.pl{order:2}.pr{order:3}.hide-s{display:none}}
+</style>
+<div class="player" id="player">
+ <div class="prog" id="prog"><div class="track"></div><div class="rng" id="progRng"></div><div class="fill" id="progFill"></div></div>
+ <div class="status" id="status"></div>
+ <div class="prow">
+  <div class="pl">
+   <button class="pchip" id="voiceChip" title="Voice">Voice</button>
+   <span class="pmeta hide-s" id="timeLeft"></span>
+  </div>
+  <div class="pc">
+   <button class="pb" id="bPara" title="Previous paragraph"><svg viewBox="0 0 24 24"><path d="M11 6v12l-8.5-6zM21 6v12l-8.5-6z"/></svg></button>
+   <button class="pb" id="bPrev" title="Previous sentence"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 6v12z"/></svg></button>
+   <button class="pb big" id="bPlay" title="Play / pause (Space)"><svg viewBox="0 0 24 24" id="playIco"><path d="M8 5v14l11-7z"/></svg></button>
+   <button class="pb" id="bNext" title="Next sentence"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+   <button class="pb" id="bParaN" title="Next paragraph"><svg viewBox="0 0 24 24"><path d="M13 6v12l8.5-6zM3 6v12l8.5-6z"/></svg></button>
+  </div>
+  <div class="pr">
+   <button class="pchip" id="speedChip" title="Speed">1.0×</button>
+   <button class="pchip" id="sleepChip" title="Sleep timer">Sleep</button>
+   <button class="pchip" id="exportChip" title="Export audio">Export</button>
+  </div>
+ </div>
+</div>
+
+</div>
+
+<style>
+.scrim{position:fixed;inset:0;background:#0006;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;z-index:21;background:var(--panel);color:var(--ink);display:flex;flex-direction:column;box-shadow:0 10px 40px #0004;transition:transform .25s ease}
+@media(min-width:760px){.sheet{top:var(--hh,57px);right:0;bottom:0;width:min(460px,100vw);transform:translateX(105%);border-left:1px solid var(--line)}.sheet.on{transform:none}}
+@media(max-width:759px){.sheet{left:0;right:0;bottom:0;max-height:88vh;border-radius:18px 18px 0 0;transform:translateY(105%);padding-bottom:var(--sb)}.sheet.on{transform:none}}
+.sh-h{display:flex;align-items:center;gap:8px;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.sh-h h3{margin:0;font-size:18px;flex:1}
+.sh-b{overflow:auto;padding:12px 16px 24px;-webkit-overflow-scrolling:touch}
+.tabs{display:flex;gap:4px;padding:3px;border-radius:12px;background:color-mix(in srgb,var(--ink) 6%,transparent);margin-bottom:12px}
+.tabs button{flex:1;height:36px;border-radius:9px;font-size:13px;font-weight:600;color:var(--mute)}
+.tabs button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px #0002}
+.sec{margin:18px 0 8px;font-size:12px;font-weight:600;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin:6px 0 10px}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row label,.row .lb{flex:1}
+.row small{display:block;color:var(--mute);font-size:12px}
+.row input[type=range]{flex:1.3;accent-color:var(--acc)}
+.row output{width:56px;text-align:right;font-variant-numeric:tabular-nums;font-size:13px;color:var(--mute)}
+select,input[type=text],input[type=number],input[type=search],input[type=url],textarea{font-size:16px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;min-height:40px}
+textarea{width:100%;resize:vertical}
+.sw{appearance:none;-webkit-appearance:none;width:44px;height:26px;border-radius:13px;background:var(--line);position:relative;flex:none;cursor:pointer;transition:background .15s}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s}
+.sw:checked{background:var(--acc)}.sw:checked::after{transform:translateX(18px)}
+.vlist{display:flex;flex-direction:column}
+.v{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:10px;border-bottom:1px solid var(--line)}
+.v.sel{background:color-mix(in srgb,var(--acc) 12%,transparent)}
+.v .nm{flex:1;cursor:pointer}
+.v .nm b{font-weight:600}
+.v .nm small{display:block;color:var(--mute);font-size:12px}
+.v .ic{width:36px;height:36px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.v .ic:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.v .ic svg{width:18px;height:18px;fill:currentColor}
+.v .star.on{color:#e0a100}
+.tag{font-size:11px;font-weight:600;padding:2px 6px;border-radius:6px;background:color-mix(in srgb,var(--ink) 8%,transparent);margin-left:4px;vertical-align:1px}
+.tag.g{background:#1aa36b22;color:#13865a}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.filters input,.filters select{flex:1 1 120px}
+.lab{border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+.lab .mixrow{display:flex;gap:8px;align-items:center;margin:6px 0}
+.lab .mixrow select{flex:1}
+.lab .mixrow input{flex:1}
+.doc{display:flex;gap:10px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--line);border-radius:10px}
+.doc.sel{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.doc .nm{flex:1;cursor:pointer}
+.doc .nm small{display:block;color:var(--mute);font-size:12px}
+.bar2{height:4px;border-radius:2px;background:var(--line);margin-top:5px;overflow:hidden}.bar2 i{display:block;height:100%;background:var(--acc)}
+.dict{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;margin:4px 0}
+.dict input{width:100%}
+.pbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0}.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:40;background:#0007;padding:16px}
+.modal.on{display:flex}
+.mbox{background:var(--panel);border-radius:18px;padding:18px;width:min(560px,100%);max-height:90vh;overflow:auto;box-shadow:0 20px 60px #0005}
+.mbox h3{margin:0 0 10px}
+.mbox .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:calc(140px + var(--sb));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:500;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.on{opacity:1}
+.menu{display:flex;flex-wrap:wrap;gap:6px}
+</style>
+<div class="scrim" id="scrim"></div>
+<aside class="sheet" id="sheet" aria-modal="true" role="dialog"><div class="sh-h"><h3 id="sheetTitle"></h3><button class="ib" id="sheetClose" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="sh-b" id="sheetBody"></div></aside>
+<div class="modal" id="modal"><div class="mbox" id="mbox"></div></div>
+<div class="toast" id="toast"></div>
+<audio id="audio" preload="auto" playsinline></audio>
+<script type="module" src="app.js"></script>
+</body>
+</html>
